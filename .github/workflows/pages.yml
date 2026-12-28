@@ -1,0 +1,62 @@
+name: Verify and publish Jira Kankaset
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Stage public files and test the rendered pages
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir _site
+          cp -R index.html assets _site/
+          for script in _site/assets/*.js; do node --check "$script"; done
+          python3 build.py "$RUNNER_TEMP/preview.html"
+          for page in home products; do
+            fragment=""
+            if [[ "$page" == products ]]; then fragment="#products"; fi
+            output="$RUNNER_TEMP/store-$page.html"
+            google-chrome --headless --disable-gpu --dump-dom "file://$PWD/_site/index.html$fragment" > "$output"
+            grep -Fq '<html lang="th"' "$output"
+            grep -Fq 'class="category"' "$output"
+            grep -Fq 'mailto:Jirawann2447@gmail.com' "$output"
+            grep -Fq 'tel:0617832447' "$output"
+            if [[ "$page" == products ]]; then
+              grep -Fq 'data-product="tiller"' "$output"
+            else
+              grep -Fq 'data-product="submersible"' "$output"
+            fi
+          done
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: _site
+  deploy:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
